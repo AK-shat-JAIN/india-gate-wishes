@@ -13,11 +13,24 @@
   [![JavaScript](https://img.shields.io/badge/JavaScript-ESM-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/docs/Web/JavaScript)
   [![Node](https://img.shields.io/badge/Runtime-Node.js-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 
+  [**Visit the live postcard →**](https://india-gate-wishes.vercel.app/)
+
   Designed and built for **Akshat Jain**.
 
 </div>
 
 ---
+
+## 🌆 Live preview
+
+<a href="https://india-gate-wishes.vercel.app/"><img src="docs/postcard-preview.jpg" alt="The live India Gate postcard with greeting, motion and sound controls, and anonymous wish release" width="100%"></a>
+
+<details>
+<summary>Explore the all-wishes drawer</summary>
+
+<img src="docs/all-wishes-preview.jpg" alt="All wishes drawer on the live postcard before any wishes were approved" width="100%">
+
+</details>
 
 ## ✨ Experience
 
