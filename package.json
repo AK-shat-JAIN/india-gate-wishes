@@ -1,0 +1,14 @@
+{
+  "name": "india-gate-wishes",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A peaceful interactive Delhi postcard with anonymous, moderated wishes.",
+  "engines": {"node": "22.x"},
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/check.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {"@neondatabase/serverless":"^1.0.2"}
+}
