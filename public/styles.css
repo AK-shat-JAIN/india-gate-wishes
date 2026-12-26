@@ -145,3 +145,33 @@
 .queue-card.drop-before::before{top:-.45rem}.queue-card.drop-after::after{bottom:-.45rem}
 .queue-ghost{position:fixed;z-index:100;max-width:min(255px,75vw);padding:.65rem .85rem;background:#23455b;border:1px solid #f1ca7c;border-radius:10px;box-shadow:0 8px 22px #0008;color:#fff0d3;font-size:.84rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;pointer-events:none;overflow-wrap:anywhere}
 @media(max-width:480px){.queue-card{padding-left:3.3rem!important}.drag-handle{left:.5rem;width:2.2rem;height:3.2rem}}
+
+/* Spacious arrangement editor, independent desktop queue scrolling. */
+.admin-grid{max-width:1920px;grid-template-columns:minmax(0,1.65fr) minmax(335px,1fr);gap:clamp(.85rem,1.4vw,1.4rem);padding:clamp(.9rem,1.7vw,1.8rem)}
+.admin-layout,.admin-messages{padding:clamp(.85rem,1.4vw,1.35rem)}
+.admin-layout{position:relative;top:auto}
+.layout-heading{align-items:center;gap:.6rem;flex-wrap:wrap}
+.layout-heading h3{font-size:1.22rem}
+.layout-heading p{margin:.2rem 0 0}
+.expand-layout{display:flex;align-items:center;gap:.45rem;white-space:nowrap}
+.expand-layout svg{width:15px;height:15px}
+.admin-board{width:100%;aspect-ratio:1672/941}
+.admin-board .lantern{--size:30px;min-width:30px;min-height:35px}
+.admin-lantern-number{position:absolute;z-index:5;left:50%;top:-13px;transform:translateX(-50%);font-size:.73rem;font-weight:800;min-width:1.15rem;height:1.15rem;display:grid;place-items:center;border:1px solid #ffdc91;border-radius:50%;background:#11283b;color:#ffecbb;box-shadow:0 2px 6px #0007}
+.layout-footer{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;margin-top:.75rem}
+.layout-footer>.meta{flex:1;min-width:175px;margin:.3rem 0}
+.layout-footer .status{flex-basis:100%;margin:0}
+.queue-toolbar{background:#0d2035}
+.admin-panel.layout-expanded .admin-grid{grid-template-columns:minmax(0,1fr);max-width:1550px}
+.admin-panel.layout-expanded .admin-messages{display:none}
+.admin-panel.layout-expanded .admin-board{max-height:70dvh;aspect-ratio:1672/941;width:min(100%,124.4dvh);max-width:100%;margin-inline:auto}
+.admin-panel.layout-expanded .admin-board img{object-fit:contain}
+@media(min-width:1101px){
+ .admin-panel{overflow:hidden}
+ .admin-panel .admin-grid{align-items:stretch;min-height:0;flex:1;overflow:hidden}
+ .admin-layout,.admin-messages{height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#9a8054 #0d2035}
+ .admin-messages .queue-toolbar{position:sticky;top:-1px;z-index:5;padding-bottom:.5rem;box-shadow:0 10px 14px #0d2035}
+ .admin-messages .wish-list{padding-top:.25rem}
+ .admin-layout .layout-footer{position:sticky;bottom:0;background:#0d2035;padding:.55rem 0;z-index:6}
+}
+@media(max-width:1100px){.admin-grid{grid-template-columns:1fr;align-items:start}.admin-panel{overflow-y:auto}.admin-messages{overflow:visible}.admin-layout{overflow:visible}.admin-panel.layout-expanded .admin-board{max-height:none;width:100%}.layout-footer{justify-content:flex-start}}

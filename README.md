@@ -39,7 +39,7 @@
 | Cinematic India Gate artwork with lanterns and a golden cursor trail | One password-protected admin account |
 | Original, gentle guitar loop with sound and animation controls | Review pending, approved and rejected wishes |
 | Release a wish without providing a name | Approve, reject or permanently delete messages with confirmation |
-| Five featured **approved** lanterns, newest approvals first by default | Full-screen workspace: drag approved wishes into queue order, then drag and save featured positions |
+| Five featured **approved** lanterns, newest approvals first by default | Full-screen workspace: drag approved wishes into queue order, then use the expandable numbered layout preview |
 | Move lanterns by drag, touch or keyboard; layout stays on that browser | Server-side moderation and database-persisted layout |
 | Open **View all wishes** to explore every approved message | Secure, single-use admin account enrollment |
 

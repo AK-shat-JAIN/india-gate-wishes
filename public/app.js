@@ -83,11 +83,11 @@
   const validPosition=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y));
   const savedPosition=(p,fallback)=>validPosition(p)?{x:maxClamp(p.x,4,94),y:maxClamp(p.y,5,83)}:{x:fallback.left,y:fallback.top};
   function saveLocal(id,pos){if(!id)return;localPositions[id]=pos;const items=Object.entries(localPositions).slice(-80);localPositions=Object.fromEntries(items);try{localStorage.setItem(storageKey,JSON.stringify(localPositions))}catch{}}
-  function createLantern(row,slot,{own=false,board=scene,wrap=byId('lanterns'),admin=false,onMove=()=>{}}={}){
+  function createLantern(row,slot,{own=false,board=scene,wrap=byId('lanterns'),admin=false,adminRank=0,onMove=()=>{}}={}){
     const b=document.createElement('button');b.type='button';b.className='lantern'+(own?' own':'');
     b.dataset.lanternId=row.id||'own';b.style.left=slot.left+'%';b.style.top=slot.top+'%';b.style.setProperty('--size',(admin?24:slot.size)+'px');b.style.setProperty('--speed',slot.speed+'s');
-    b.setAttribute('aria-label',(own?'Your private lantern: ':'Approved wish: ')+row.message+' — drag or use arrow keys to move');b.setAttribute('aria-expanded','false');
-    const note=document.createElement('span');note.className='note';note.textContent=row.message;b.append(note);
+    b.setAttribute('aria-label',(own?'Your private lantern: ':adminRank?'Featured lantern '+adminRank+': ':'Approved wish: ')+row.message+' — drag or use arrow keys to move');b.setAttribute('aria-expanded','false');
+    const note=document.createElement('span');note.className='note';note.textContent=row.message;b.append(note);if(adminRank){const number=document.createElement('span');number.className='admin-lantern-number';number.textContent=adminRank;number.setAttribute('aria-hidden','true');b.append(number);b.title='#'+adminRank+' · '+row.message;}
     let drag=null,suppressClick=false;
     const current=()=>({x:Number.parseFloat(b.style.left),y:Number.parseFloat(b.style.top)});
     function position(p,commit){const v={x:maxClamp(p.x,4,94),y:maxClamp(p.y,5,83)};b.style.left=v.x+'%';b.style.top=v.y+'%';if(commit)onMove(v);return v;}
@@ -183,18 +183,19 @@
     adminActionBusy=true;const buttons=Array.from(byId('admin-list').querySelectorAll('button'));const prior=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);
     const notice=byId('admin-notice');notice.textContent='Saving…';
     const queueAction=task.action==='move'||task.action==='reorder';
-    const loaded=adminRows.length,scroll=adminPanel.scrollTop;
+    const loaded=adminRows.length,scroller=queueScroller(),scroll=scroller.scrollTop;
     try{
       await post('/api/admin',task,'PATCH');await loadAdmin(true);
       // Keep the loaded queue and scroll position, even when dragged across pages.
       while(queueAction&&adminRows.length<loaded&&!byId('admin-more').hidden){const n=adminRows.length;await loadAdmin(false);if(n===adminRows.length)break;}
-      if(queueAction)adminPanel.scrollTop=scroll;
+      if(queueAction)scroller.scrollTop=scroll;
       await refreshPublic();notice.textContent=task.action==='delete'?'Wish deleted.':queueAction?'Display order saved.':'Wish updated.';
     }catch(e){
       if(queueAction)await loadAdmin(true);else buttons.forEach((x,i)=>x.disabled=prior[i]);
       notice.textContent=e.message;
     }finally{adminActionBusy=false;if(focusId)byId('admin-list').querySelector('[data-wish-id="'+focusId+'"] .drag-handle')?.focus({preventScroll:true});}
   }
+  function queueScroller(){return window.matchMedia('(min-width:1101px)').matches?adminPanel.querySelector('.admin-messages'):adminPanel;}
   function attachQueueHandle(handle,card,row,rank,total){
     let drag=null;
     const clearTarget=()=>{if(drag?.target)drag.target.classList.remove('drop-before','drop-after');if(drag){drag.target=null;drag.placement=null;}};
@@ -208,10 +209,10 @@
       drag.target=next||cards[cards.length-1];drag.placement=next?'before':'after';drag.target.classList.add('drop-'+drag.placement);
     }
     function autoScroll(){
-      if(!drag?.active)return;const r=adminPanel.getBoundingClientRect(),head=adminPanel.querySelector('.panel-header').getBoundingClientRect();
+      if(!drag?.active)return;const scroller=queueScroller(),r=scroller.getBoundingClientRect(),head=(scroller===adminPanel?adminPanel.querySelector('.panel-header'):scroller.querySelector('.queue-toolbar')).getBoundingClientRect();
       const min=Math.max(r.top,head.bottom)+38,max=r.bottom-52;let step=0;
       if(drag.y<min)step=-Math.min(20,Math.ceil((min-drag.y)/4));else if(drag.y>max)step=Math.min(20,Math.ceil((drag.y-max)/4));
-      if(step){adminPanel.scrollTop+=step;locate(drag.x,drag.y);}
+      if(step){scroller.scrollTop+=step;locate(drag.x,drag.y);}
       drag.frame=requestAnimationFrame(autoScroll);
     }
     handle.addEventListener('pointerdown',e=>{
@@ -271,7 +272,7 @@
   byId('logout').addEventListener('click',async()=>{try{await post('/api/admin',{action:'logout'});adminPanel.close();adminRows=[];adminTop=[];adminPositions.clear();}catch(e){byId('admin-notice').textContent=e.message;}});
   function renderAdminBoard(rows,reset=false){adminTop=rows||[];const wrap=byId('admin-lanterns');wrap.replaceChildren();if(reset)adminPositions.clear();
     adminTop.forEach((row,i)=>{const slot=slots[i],position=adminPositions.get(row.id)||savedPosition(row.x!=null&&row.y!=null?{x:row.x,y:row.y}:null,slot);
-      adminPositions.set(row.id,position);createLantern(row,{...slot,left:position.x,top:position.y},{admin:true,board:byId('admin-board'),wrap,onMove:p=>{adminPositions.set(row.id,p);byId('layout-state').textContent='Unsaved changes';}});
+      adminPositions.set(row.id,position);createLantern(row,{...slot,left:position.x,top:position.y},{admin:true,adminRank:i+1,board:byId('admin-board'),wrap,onMove:p=>{adminPositions.set(row.id,p);byId('layout-state').textContent='Unsaved changes';}});
     });
     byId('layout-save').disabled=!adminTop.length;byId('layout-reset').disabled=!adminTop.length;byId('layout-state').textContent=adminTop.length?adminTop.length+' featured on postcard':'No approved lanterns';
   }
@@ -282,6 +283,10 @@
   }
   byId('admin-filters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b||adminBusy||adminActionBusy)return;adminFilter=b.dataset.filter;byId('order-hint').hidden=adminFilter!=='approved';byId('admin-list-title').textContent=adminFilter==='approved'?'Public display order':'All lantern messages';byId('admin-filters').querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));loadAdmin(true);});
   byId('admin-refresh').addEventListener('click',()=>{if(!adminActionBusy)loadAdmin(true)});byId('admin-more').addEventListener('click',()=>{if(!adminActionBusy)loadAdmin(false)});
+  byId('layout-expand').addEventListener('click',()=>{
+    const expanded=adminPanel.classList.toggle('layout-expanded'),b=byId('layout-expand');b.setAttribute('aria-pressed',String(expanded));b.querySelector('span').textContent=expanded?'Show wish queue':'Expand preview';byId('admin-board').scrollIntoView({block:'nearest',behavior:'auto'});
+  });
+  adminPanel.addEventListener('close',()=>{adminPanel.classList.remove('layout-expanded');const b=byId('layout-expand');b.setAttribute('aria-pressed','false');b.querySelector('span').textContent='Expand preview';});
   byId('layout-reset').addEventListener('click',()=>{adminPositions.clear();adminTop.forEach((r,i)=>adminPositions.set(r.id,{x:slots[i].left,y:slots[i].top}));renderAdminBoard(adminTop);byId('layout-state').textContent='Unsaved changes';});
   byId('layout-save').addEventListener('click',async()=>{const b=byId('layout-save');b.disabled=true;const status=byId('layout-status');status.textContent='Saving…';try{const positions=adminTop.map(r=>({id:r.id,...adminPositions.get(r.id)}));await post('/api/admin',{action:'layout',positions},'PATCH');status.textContent='Layout saved for visitors.';byId('layout-state').textContent='Saved';await refreshPublic();}catch(e){status.textContent=e.message;if(e.status===409)await loadAdmin(true);}finally{b.disabled=!adminTop.length;}});
   if(setupToken)enterAdmin();
