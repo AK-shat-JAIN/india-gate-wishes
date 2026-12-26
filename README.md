@@ -38,8 +38,8 @@
 | --- | --- |
 | Cinematic India Gate artwork with lanterns and a golden cursor trail | One password-protected admin account |
 | Original, gentle guitar loop with sound and animation controls | Review pending, approved and rejected wishes |
-| Release a wish without providing a name | Approve or reject messages before publication |
-| Five most recently **approved** lanterns, not random submissions | Drag and save the default positions of the latest five |
+| Release a wish without providing a name | Approve, reject or permanently delete messages with confirmation |
+| Five featured **approved** lanterns, newest approvals first by default | Full-screen workspace: reorder approved wishes, drag and save featured positions |
 | Move lanterns by drag, touch or keyboard; layout stays on that browser | Server-side moderation and database-persisted layout |
 | Open **View all wishes** to explore every approved message | Secure, single-use admin account enrollment |
 
@@ -49,7 +49,7 @@ No visitor sign-in is needed. Wishes must be reviewed before becoming public. Th
 
 <img src="docs/architecture.svg" alt="Architecture showing public browser, Vercel, Neon Postgres and the private admin dashboard" width="100%">
 
-**Request flow:** visitors open the site on Vercel; the serverless API validates their request and creates a pending record in Neon. The private dashboard approves or rejects it. The public API selects the five latest approved wishes ordered by approval timestamp (not submission time), and exposes the full approved archive in a paginated drawer.
+**Request flow:** visitors open the site on Vercel; the serverless API validates their request and creates a pending record in Neon. The private dashboard approves or rejects it. The public API selects the top five approved wishes in the owner’s persisted display order (new approvals begin at the top), and exposes the full approved archive in a paginated drawer.
 
 The personal version is independent of Salesforce, Slack, or the AIforce League. No League ticket is collected, and no previous data is copied automatically. The collective summary is derived from the approved count, rather than requiring a paid AI provider.
 
@@ -72,7 +72,7 @@ public/
   assets/           # Original artwork and guitar track
 api/
   wishes.js         # Public GET / POST
-  admin.js          # Setup, login, listing, approval, layout, logout
+  admin.js          # Setup, login, moderation, rank, deletion, layout
 lib/                # Database access, auth, request validation
 db/schema.sql       # Postgres schema and indexes
 scripts/            # Local preview and build checks
@@ -109,13 +109,13 @@ Import this repository into Vercel, configure the three environment variables fo
 
 | Route | Method | Purpose |
 | --- | --- | --- |
-| `/api/wishes` | GET | Latest five approved lanterns and count |
+| `/api/wishes` | GET | Top five ordered approved lanterns and count |
 | `/api/wishes?all=1&offset=0` | GET | Paginated approved archive |
 | `/api/wishes` | POST | Submit a pending anonymous wish |
 | `/api/admin?mode=status` | GET | Admin session/setup status |
 | `/api/admin?mode=dashboard` | GET | Authenticated moderation dashboard |
 | `/api/admin` | POST | Setup, login, logout |
-| `/api/admin` | PATCH | Authenticated approval/rejection and layout save |
+| `/api/admin` | PATCH | Authenticated approval, rejection, rank up/down, confirmed deletion and layout save |
 
 ---
 

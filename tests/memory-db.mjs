@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto';
 export function createMemoryDb(seed=[]){
  const state={wishes:seed.map(r=>({...r})),admin:null,sessions:new Map(),rates:new Map()};
- const recent=()=>state.wishes.filter(r=>r.status==='approved').sort((a,b)=>String(b.approved_at).localeCompare(String(a.approved_at))||b.id.localeCompare(a.id));
+ const recent=()=>state.wishes.filter(r=>r.status==='approved').sort((a,b)=>(a.display_rank??-1)-(b.display_rank??-1)||String(b.approved_at).localeCompare(String(a.approved_at))||b.id.localeCompare(a.id));
  const q=async(sql,p=[])=>{
   const s=sql.replace(/\s+/g,' ').trim().toLowerCase();
   if(s.startsWith('select count(*)::int as count from wishes'))return[{count:recent().length}];
@@ -16,9 +16,11 @@ export function createMemoryDb(seed=[]){
   if(s.startsWith('insert into admin_sessions')){state.sessions.set(p[0],true);return[]}
   if(s.startsWith('select 1 from admin_sessions'))return state.sessions.has(p[0])?[{session:1}]:[];
   if(s.startsWith('delete from admin_sessions')){state.sessions.delete(p[0]);return[]}
-  if(s.startsWith('select id,message,status,created_at,approved_at'))return state.wishes.filter(r=>p[0]==='all'||r.status===p[0]).sort((a,b)=>b.created_at.localeCompare(a.created_at)).slice(p[1],p[1]+31);
+  if(s.startsWith('select id,message,status,created_at,approved_at'))return (p[0]==='approved'?recent():state.wishes.filter(r=>p[0]==='all'||r.status===p[0]).sort((a,b)=>b.created_at.localeCompare(a.created_at))).slice(p[1],p[1]+31);
   if(s.startsWith('select status,count(*)'))return ['pending','approved','rejected'].map(status=>({status,count:state.wishes.filter(r=>r.status===status).length}));
-  if(s.startsWith('update wishes set status=')){const r=state.wishes.find(r=>r.id===p[0]);if(!r)return[];if(r.status!==p[1])r.approved_at=p[1]==='approved'?new Date().toISOString():null;r.status=p[1];return[{...r}]}
+  if(s.startsWith('update wishes set status=')){const r=state.wishes.find(r=>r.id===p[0]);if(!r)return[];if(r.status!==p[1]){r.approved_at=p[1]==='approved'?new Date().toISOString():null;r.display_rank=null;}r.status=p[1];return[{...r}]}
+  if(s.startsWith('with ranked as')){const rows=recent(),i=rows.findIndex(r=>r.id===p[0]),j=i+p[1];if(i<0||j<0||j>=rows.length)return[];[rows[i],rows[j]]=[rows[j],rows[i]];rows.forEach((r,k)=>r.display_rank=k+1);return rows.map(r=>({id:r.id}));}
+  if(s.startsWith('delete from wishes')){const i=state.wishes.findIndex(r=>r.id===p[0]);if(i<0)return[];state.wishes.splice(i,1);return[{id:p[0]}];}
   if(s.startsWith('with top as')){const values=JSON.parse(p[0]),rows=recent().slice(0,5);if(values.length!==rows.length||!values.every(v=>rows.some(r=>r.id===v.id)))return[];for(const v of values){const r=rows.find(r=>r.id===v.id);r.x=v.x;r.y=v.y;}return values.map(v=>({id:v.id}));}
   throw Error('Fixture does not support query: '+s.slice(0,70));
  };

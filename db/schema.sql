@@ -6,11 +6,14 @@ CREATE TABLE IF NOT EXISTS wishes (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   approved_at timestamptz,
+  display_rank bigint,
   pos_x double precision CHECK (pos_x IS NULL OR (pos_x BETWEEN 4 AND 94)),
   pos_y double precision CHECK (pos_y IS NULL OR (pos_y BETWEEN 5 AND 83)),
   CHECK ((status='approved')=(approved_at IS NOT NULL)),
   CHECK ((pos_x IS NULL)=(pos_y IS NULL))
 );
+ALTER TABLE wishes ADD COLUMN IF NOT EXISTS display_rank bigint;
+CREATE INDEX IF NOT EXISTS wishes_display_order_idx ON wishes (display_rank ASC NULLS FIRST, approved_at DESC, id DESC) WHERE status='approved';
 CREATE INDEX IF NOT EXISTS wishes_approved_order_idx ON wishes (approved_at DESC, id DESC) WHERE status='approved';
 CREATE INDEX IF NOT EXISTS wishes_moderation_idx ON wishes (status, created_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS admin_account (

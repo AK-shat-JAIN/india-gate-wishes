@@ -1,7 +1,7 @@
 import {query} from '../lib/db.js';
 import {send,error,readBody,offsetOf,badMethod,UUID} from '../lib/http.js';
 import {sameOrigin,allowRate,sha256,safeEqual,normalizedUsername,validUsername,validPassword,hashPassword,verifyPassword,authenticated,createSession,setCookie,readCookie} from '../lib/security.js';
-import {TOP_SQL,publicRow,validPositions} from '../lib/wishes.js';
+import {TOP_SQL,APPROVED_ORDER,publicRow,validPositions} from '../lib/wishes.js';
 const FILTERS=new Set(['all','pending','approved','rejected']);
 async function hasAdmin(q){return Boolean((await q('SELECT 1 FROM admin_account WHERE singleton=true'))[0]);}
 export function makeAdminHandler(q=query){return async(req,res)=>{
@@ -12,7 +12,8 @@ export function makeAdminHandler(q=query){return async(req,res)=>{
     if(!auth)return error(res,401,'Please sign in.');
     if(mode!=='dashboard')return error(res,400,'Unknown dashboard view.');
     const filter=FILTERS.has(req.query?.status)?req.query.status:'pending',offset=offsetOf(req.query?.offset);
-    const rows=await q("SELECT id,message,status,created_at,approved_at,pos_x AS x,pos_y AS y FROM wishes WHERE ($1='all' OR status=$1) ORDER BY created_at DESC,id DESC LIMIT 31 OFFSET $2",[filter,offset]);
+    const order=filter==='approved'?APPROVED_ORDER:'created_at DESC,id DESC';
+    const rows=await q(`SELECT id,message,status,created_at,approved_at,pos_x AS x,pos_y AS y FROM wishes WHERE ($1='all' OR status=$1) ORDER BY ${order} LIMIT 31 OFFSET $2`,[filter,offset]);
     const counts={pending:0,approved:0,rejected:0};for(const r of await q('SELECT status,count(*)::int AS count FROM wishes GROUP BY status'))counts[r.status]=Number(r.count);
     const top=(await q(TOP_SQL)).map(publicRow);return send(res,200,{wishes:rows.slice(0,30),counts,top,nextOffset:rows.length>30?offset+30:null});
   }
@@ -48,18 +49,41 @@ export function makeAdminHandler(q=query){return async(req,res)=>{
   if(!await authenticated(req,q))return error(res,401,'Please sign in.');
   if(body.action==='moderate'){
     if(typeof body.id!=='string'||!UUID.test(body.id)||!['approved','rejected'].includes(body.status))return error(res,400,'Invalid approval decision.');
-    const rows=await q("UPDATE wishes SET status=$2,approved_at=CASE WHEN $2='approved' THEN CASE WHEN status='approved' THEN approved_at ELSE now() END ELSE NULL END,updated_at=now() WHERE id=$1 RETURNING id,status,approved_at",[body.id,body.status]);
+    const rows=await q("UPDATE wishes SET status=$2,approved_at=CASE WHEN $2='approved' THEN CASE WHEN status='approved' THEN approved_at ELSE now() END ELSE NULL END,display_rank=CASE WHEN status='approved' AND $2='approved' THEN display_rank ELSE NULL END,updated_at=now() WHERE id=$1 RETURNING id,status,approved_at",[body.id,body.status]);
     if(!rows.length)return error(res,404,'Wish not found.');return send(res,200,{success:true,wish:rows[0]});
+  }
+  if(body.action==='move'){
+    if(typeof body.id!=='string'||!UUID.test(body.id)||!['up','down'].includes(body.direction))return error(res,400,'Invalid wish order.');
+    // Materialize the current order, then atomically swap adjacent approved rows.
+    // New approvals have NULL rank and appear ahead of previously arranged wishes.
+    const sql=`WITH ranked AS (
+      SELECT id,row_number() OVER (ORDER BY ${APPROVED_ORDER}) AS rank FROM wishes WHERE status='approved'
+    ), target AS (
+      SELECT rank FROM ranked WHERE id=$1
+    ), pair AS (
+      SELECT t.rank AS curr,n.rank AS next FROM target t JOIN ranked n ON n.rank=t.rank+$2::integer
+    )
+    UPDATE wishes w SET display_rank=CASE WHEN r.rank=p.curr THEN p.next WHEN r.rank=p.next THEN p.curr ELSE r.rank END
+    FROM ranked r CROSS JOIN pair p WHERE w.id=r.id AND w.status='approved' RETURNING w.id`;
+    const moved=await q(sql,[body.id,body.direction==='up'?-1:1]);
+    if(!moved.length)return error(res,409,'This wish cannot move further. Refresh the list.');
+    return send(res,200,{success:true});
+  }
+  if(body.action==='delete'){
+    if(typeof body.id!=='string'||!UUID.test(body.id)||body.confirm!==true)return error(res,400,'Confirm deletion of a specific wish.');
+    const rows=await q('DELETE FROM wishes WHERE id=$1 RETURNING id',[body.id]);
+    if(!rows.length)return error(res,404,'Wish not found.');
+    return send(res,200,{success:true});
   }
   if(body.action==='layout'){
     if(!validPositions(body.positions)||body.positions.some(p=>!UUID.test(p.id)))return error(res,400,'Invalid lantern positions.');
     // Atomic compare against the current top set: either every latest approved lantern is updated, or none.
-    const sql=`WITH top AS (SELECT id FROM wishes WHERE status='approved' ORDER BY approved_at DESC,id DESC LIMIT 5),
+    const sql=`WITH top AS (SELECT id FROM wishes WHERE status='approved' ORDER BY ${APPROVED_ORDER} LIMIT 5),
       input AS (SELECT id,x,y FROM jsonb_to_recordset($1::jsonb) AS i(id uuid,x double precision,y double precision)),
       ok AS (SELECT count(*)=(SELECT count(*) FROM top) AND count(*)=(SELECT count(*) FROM input) AS yes FROM top JOIN input USING(id))
       UPDATE wishes w SET pos_x=i.x,pos_y=i.y,updated_at=now() FROM input i,ok WHERE ok.yes AND w.id=i.id AND w.status='approved' RETURNING w.id`;
     const result=await q(sql,[JSON.stringify(body.positions)]);
-    if(result.length!==body.positions.length)return error(res,409,'The latest approved lanterns changed. Refresh and arrange again.');
+    if(result.length!==body.positions.length)return error(res,409,'The featured lanterns changed. Refresh and arrange again.');
     return send(res,200,{success:true});
   }
   return error(res,400,'Unknown admin request.');

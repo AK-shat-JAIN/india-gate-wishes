@@ -75,7 +75,7 @@
   function motionText(){if(paused||reduce.matches)clearPointer();scene.classList.toggle('paused',paused);motion.setAttribute('aria-pressed',String(paused));motion.querySelector('span').textContent=paused?'Resume motion':'Pause motion';motion.querySelector('svg').innerHTML=paused?'<path d="M6 3l11 7-11 7Z"/>':'<rect x="5" y="4" width="3" height="12" rx="1"/><rect x="12" y="4" width="3" height="12" rx="1"/>';}
   motion.addEventListener('click',()=>{paused=!paused;motionText();}); reduce.addEventListener?.('change',e=>{paused=e.matches;motionText();}); motionText();
   for(let i=0;i<22;i++){const s=document.createElement('i');s.className='spark';s.style.left=((i*37+12)%99)+'%';s.style.top=((i*13+7)%55)+'%';s.style.animationDelay=-(i%7)+'s';s.style.animationDuration=(4+i%5)+'s';byId('stars').append(s);}
-  // Recent approvals are ordered by approved_at on the server. Local drag positions never change server state.
+  // The server returns the featured approval order. Local drag positions never change server state.
   const storageKey='india-gate-wishes-layout-v1';
   let localPositions={};try{const raw=JSON.parse(localStorage.getItem(storageKey)||'{}');if(raw&&typeof raw==='object'&&!Array.isArray(raw))localPositions=raw;}catch{}
   let latestRows=[],adminRows=[],adminPositions=new Map();
@@ -151,14 +151,34 @@
   // Public, paginated drawer. Not a moderation surface.
   let wishesOffset=0,wishesBusy=false,wishesSeen=new Set();
   function dateText(d){if(!d)return '';try{return new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'}).format(new Date(d))}catch{return '';}}
-  function wishCard(row,admin=false){
+  function wishCard(row,admin=false,rank=0,approvedCount=0){
     const el=document.createElement('article');el.className='wish-card';
-    if(admin){const badge=document.createElement('span');badge.className='badge '+row.status;badge.textContent=row.status;el.append(badge);}
+    if(admin){const badge=document.createElement('span');badge.className='badge '+row.status;badge.textContent=row.status;el.append(badge);if(rank){const label=document.createElement('span');label.className='rank-badge'+(rank<=5?' featured':'');label.textContent='#'+rank+(rank<=5?' · On postcard':'');el.append(label);}}
     const p=document.createElement('p');p.textContent=row.message;el.append(p);
     const t=document.createElement('time');t.textContent=dateText(row.approved_at||row.created_at);el.append(t);
-    if(admin){const actions=document.createElement('div');actions.className='panel-actions';for(const [st,label] of [['approved','Approve'],['rejected','Reject']]){
-      if(row.status===st)continue;const b=document.createElement('button');b.type='button';b.className=st==='approved'?'approve-btn':'reject-btn';b.textContent=label;b.addEventListener('click',async()=>{b.disabled=true;byId('admin-notice').textContent='';try{await post('/api/admin',{action:'moderate',id:row.id,status:st},'PATCH');await loadAdmin(true);await refreshPublic();}catch(e){byId('admin-notice').textContent=e.message;b.disabled=false;}});actions.append(b);
-    }el.append(actions);}
+    if(admin){
+      const actions=document.createElement('div');actions.className='panel-actions';
+      const actionButton=(label,cls,disabled,task)=>{
+        const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.disabled=disabled;
+        b.addEventListener('click',async()=>{
+          if(adminBusy||adminActionBusy)return;
+          if(task.action==='delete'&&!window.confirm('Permanently delete this wish? It will be removed from the postcard, archive and admin list. This cannot be undone.'))return;
+          adminActionBusy=true;const buttons=Array.from(byId('admin-list').querySelectorAll('button'));const prior=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);
+          byId('admin-notice').textContent='Saving…';
+          try{await post('/api/admin',task,'PATCH');await loadAdmin(true);await refreshPublic();byId('admin-notice').textContent=task.action==='delete'?'Wish deleted.':task.action==='move'?'Display order saved.':'Wish updated.';}
+          catch(e){byId('admin-notice').textContent=e.message;buttons.forEach((x,i)=>x.disabled=prior[i]);}
+          finally{adminActionBusy=false;}
+        });actions.append(b);return b;
+      };
+      if(rank){
+        const up=actionButton('↑ Up','reorder-btn',rank===1,{action:'move',id:row.id,direction:'up'});up.setAttribute('aria-label','Move wish '+rank+' up');
+        const down=actionButton('↓ Down','reorder-btn',rank===approvedCount,{action:'move',id:row.id,direction:'down'});down.setAttribute('aria-label','Move wish '+rank+' down');
+      }
+      for(const [st,label] of [['approved','Approve'],['rejected','Reject']]){
+        if(row.status===st)continue;actionButton(label,st==='approved'?'approve-btn':'reject-btn',false,{action:'moderate',id:row.id,status:st});
+      }
+      actionButton('Delete','delete-btn',false,{action:'delete',id:row.id,confirm:true});el.append(actions);
+    }
     return el;
   }
   async function loadWishes(reset=false){if(wishesBusy)return;wishesBusy=true;const list=byId('wishes-list'),notice=byId('wishes-notice'),more=byId('wishes-more');if(reset){wishesOffset=0;wishesSeen.clear();list.replaceChildren();}notice.textContent='Loading wishes…';more.disabled=true;
@@ -171,7 +191,7 @@
   // The setup token stays in memory, never in storage, queries or repository code.
   let setupToken=null;
   if(location.hash.startsWith('#admin-setup=')){try{setupToken=decodeURIComponent(location.hash.slice(13));}catch{}history.replaceState(null,'',location.pathname+location.search);}
-  const login=byId('admin-login'),adminPanel=byId('admin-panel');let adminFilter='pending',adminOffset=0,adminBusy=false,adminTop=[],adminInitialized=false;
+  const login=byId('admin-login'),adminPanel=byId('admin-panel');let adminFilter='pending',adminOffset=0,adminBusy=false,adminActionBusy=false,adminTop=[],adminInitialized=false;
   function openLogin(isSetup){byId('admin-title').textContent=isSetup?'Create admin account':'Welcome back';byId('admin-login-desc').textContent=isSetup?'Choose one username and a strong password. This setup link is single-use.':'Sign in to review and arrange wishes.';byId('login-submit').textContent=isSetup?'Create admin':'Sign in';byId('admin-password').autocomplete=isSetup?'new-password':'current-password';byId('login-status').textContent='';if(!login.open)login.showModal();}
   async function enterAdmin(){
     clearPointer();try{const state=await jsonFetch('/api/admin?mode=status');adminInitialized=state.initialized;if(state.authenticated){if(login.open)login.close();adminPanel.showModal();loadAdmin(true);return;}openLogin(!state.initialized&&!!setupToken);if(!state.initialized&&!setupToken)byId('login-status').textContent='Admin is not set up yet. Use the private one-time setup link.';}catch{openLogin(false);byId('login-status').textContent='Administration is temporarily unavailable.';}
@@ -188,14 +208,14 @@
     adminTop.forEach((row,i)=>{const slot=slots[i],position=adminPositions.get(row.id)||savedPosition(row.x!=null&&row.y!=null?{x:row.x,y:row.y}:null,slot);
       adminPositions.set(row.id,position);createLantern(row,{...slot,left:position.x,top:position.y},{admin:true,board:byId('admin-board'),wrap,onMove:p=>{adminPositions.set(row.id,p);byId('layout-state').textContent='Unsaved changes';}});
     });
-    byId('layout-save').disabled=!adminTop.length;byId('layout-reset').disabled=!adminTop.length;byId('layout-state').textContent=adminTop.length?adminTop.length+' latest approved':'No approved lanterns';
+    byId('layout-save').disabled=!adminTop.length;byId('layout-reset').disabled=!adminTop.length;byId('layout-state').textContent=adminTop.length?adminTop.length+' featured on postcard':'No approved lanterns';
   }
   function updateCounts(counts){const wrap=byId('admin-counts');wrap.replaceChildren();for(const name of ['pending','approved','rejected']){const card=document.createElement('div');card.className='metric';const n=document.createElement('strong');n.textContent=Number(counts?.[name]||0);const l=document.createElement('span');l.textContent=name[0].toUpperCase()+name.slice(1);card.append(n,l);wrap.append(card);}}
   async function loadAdmin(reset=false){if(adminBusy)return;adminBusy=true;const list=byId('admin-list'),notice=byId('admin-notice'),more=byId('admin-more');if(reset){adminOffset=0;adminRows=[];list.replaceChildren();}notice.textContent='Loading…';more.disabled=true;
-    try{const data=await jsonFetch('/api/admin?mode=dashboard&status='+encodeURIComponent(adminFilter)+'&offset='+adminOffset);for(const row of data.wishes||[]){if(adminRows.some(i=>i.id===row.id))continue;adminRows.push(row);list.append(wishCard(row,true));}adminOffset=data.nextOffset??adminOffset;more.hidden=data.nextOffset==null;updateCounts(data.counts);if(reset)renderAdminBoard(data.top,true);notice.textContent=adminRows.length?'':'No '+(adminFilter==='all'?'':adminFilter+' ')+'messages.';
+    try{const data=await jsonFetch('/api/admin?mode=dashboard&status='+encodeURIComponent(adminFilter)+'&offset='+adminOffset);for(const [i,row] of (data.wishes||[]).entries()){if(adminRows.some(r=>r.id===row.id))continue;adminRows.push(row);list.append(wishCard(row,true,adminFilter==='approved'?adminOffset+i+1:0,Number(data.counts?.approved||0)));}adminOffset=data.nextOffset??adminOffset;more.hidden=data.nextOffset==null;updateCounts(data.counts);if(reset)renderAdminBoard(data.top,true);notice.textContent=adminRows.length?'':'No '+(adminFilter==='all'?'':adminFilter+' ')+'messages.';
     }catch(e){if(e.status===401){adminPanel.close();openLogin(false);}else{notice.textContent=e.message;more.hidden=false;}}finally{adminBusy=false;more.disabled=false;}
   }
-  byId('admin-filters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b||adminBusy)return;adminFilter=b.dataset.filter;byId('admin-filters').querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));loadAdmin(true);});
+  byId('admin-filters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b||adminBusy||adminActionBusy)return;adminFilter=b.dataset.filter;byId('order-hint').hidden=adminFilter!=='approved';byId('admin-list-title').textContent=adminFilter==='approved'?'Public display order':'All lantern messages';byId('admin-filters').querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));loadAdmin(true);});
   byId('admin-refresh').addEventListener('click',()=>loadAdmin(true));byId('admin-more').addEventListener('click',()=>loadAdmin(false));
   byId('layout-reset').addEventListener('click',()=>{adminPositions.clear();adminTop.forEach((r,i)=>adminPositions.set(r.id,{x:slots[i].left,y:slots[i].top}));renderAdminBoard(adminTop);byId('layout-state').textContent='Unsaved changes';});
   byId('layout-save').addEventListener('click',async()=>{const b=byId('layout-save');b.disabled=true;const status=byId('layout-status');status.textContent='Saving…';try{const positions=adminTop.map(r=>({id:r.id,...adminPositions.get(r.id)}));await post('/api/admin',{action:'layout',positions},'PATCH');status.textContent='Layout saved for visitors.';byId('layout-state').textContent='Saved';await refreshPublic();}catch(e){status.textContent=e.message;if(e.status===409)await loadAdmin(true);}finally{b.disabled=!adminTop.length;}});

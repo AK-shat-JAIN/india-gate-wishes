@@ -31,3 +31,32 @@ test('admin setup is single-use, session cookie, protected approval, layout and 
  const stale=await call(handler,request('PATCH',{action:'layout',positions:positions.slice(1)},{},cookie));assert.equal(stale.status,409);
  const loggedOut=await call(handler,request('POST',{action:'logout'},{},cookie));assert.equal(loggedOut.status,200);assert.equal((await call(handler,request('GET',undefined,{mode:'dashboard'},cookie))).status,401);
 });
+
+test('manual global ranking controls visible top five, new approvals lead, and deletion is confirmed',async()=>{
+ const {q,state}=createMemoryDb(sampleWishes()),admin=makeAdminHandler(q),guest=makeWishesHandler(q);
+ const created=await call(admin,request('POST',{action:'setup',username:'owner',password:'a long password',setupToken:'fixture-setup-token'}));
+ const cookie=created.headers['Set-Cookie'].split(';')[0];
+ const getTop=async()=>(await call(guest,request('GET',undefined))).body.approvedLanterns.map(x=>x.id);
+ const getOrder=async()=>(await call(admin,request('GET',undefined,{mode:'dashboard',status:'approved'},cookie))).body.wishes.map(x=>x.id);
+ const move=(id,direction,c=cookie)=>call(admin,request('PATCH',{action:'move',id,direction},{},c));
+ const remove=(id,confirm,c=cookie)=>call(admin,request('PATCH',{action:'delete',id,confirm},{},c));
+ const start=await getTop();const pending=state.wishes.find(r=>r.status==='pending');
+ assert.equal((await move(start[1],'up','')).status,401);
+ assert.equal((await move(start[0],'up')).status,409);
+ assert.equal((await move(pending.id,'up')).status,409);
+ assert.equal((await move(start[1],'up')).status,200);
+ assert.deepEqual((await getTop()).slice(0,2),[start[1],start[0]]);
+ assert.equal((await call(admin,request('PATCH',{action:'moderate',id:pending.id,status:'approved'},{},cookie))).status,200);
+ assert.equal((await getTop())[0],pending.id);
+ const order=await getOrder();assert.equal(order.length,6);assert.equal(order[5],start[4]);
+ assert.equal((await move(order[5],'up')).status,200);
+ assert((await getTop()).includes(order[5]));assert(!(await getTop()).includes(order[4]));
+ const archive=(await call(guest,request('GET',undefined,{all:'1'}))).body.wishes.map(r=>r.id);
+ assert.deepEqual(archive,await getOrder());
+ const victim=(await getTop())[0];
+ assert.equal((await remove(victim,true,'')).status,401);
+ assert.equal((await remove(victim,false)).status,400);
+ assert.equal((await remove(victim,true)).status,200);
+ assert(!state.wishes.some(r=>r.id===victim));assert(!(await getTop()).includes(victim));assert.equal((await getTop()).length,5);
+ assert.equal((await remove(victim,true)).status,404);
+});
