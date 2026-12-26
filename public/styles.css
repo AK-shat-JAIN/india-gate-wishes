@@ -132,3 +132,16 @@
 .back-postcard{white-space:nowrap}
 @media(max-width:900px){.admin-grid{grid-template-columns:1fr;gap:1rem;padding:1rem}.admin-layout{position:static}.admin-panel .panel-header{position:sticky;top:0;padding:1rem;gap:.65rem}.admin-panel .panel-header .panel-actions{justify-content:flex-end}.back-postcard{font-size:.75rem}.admin-messages .wish-card{padding:.85rem}}
 @media(max-width:480px){.admin-panel .panel-header .panel-actions{flex-direction:column;align-items:stretch}.admin-panel .panel-subtitle{font-size:.8rem}.admin-panel .panel-header h2{font-size:1.4rem}.admin-panel .panel-header .secondary-btn{font-size:.72rem;padding:.45rem .55rem}}
+
+/* Spotify-style queue grip and insertion preview. */
+.queue-card{position:relative;padding-left:3.7rem!important;transition:opacity .12s ease,background .12s ease}
+.drag-handle{position:absolute;left:.75rem;top:50%;transform:translateY(-50%);width:2.3rem;height:3.15rem;display:grid;place-items:center;background:#18334a;border:1px solid #d2b57b50;border-radius:9px;color:#d8bb83;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.drag-handle svg{width:18px;height:23px;fill:currentColor;pointer-events:none}
+.drag-handle:hover{background:#26475d;color:#fff1c8}
+.drag-handle:disabled{opacity:.4;cursor:default}
+.queue-active,.queue-active .drag-handle{cursor:grabbing}
+.queue-dragging{opacity:.42;background:#2a4353}
+.queue-card.drop-before::before,.queue-card.drop-after::after{content:"";position:absolute;height:3px;left:-2px;right:-2px;border-radius:3px;background:#ffdc90;box-shadow:0 0 8px #ffd06b9e;z-index:4;pointer-events:none}
+.queue-card.drop-before::before{top:-.45rem}.queue-card.drop-after::after{bottom:-.45rem}
+.queue-ghost{position:fixed;z-index:100;max-width:min(255px,75vw);padding:.65rem .85rem;background:#23455b;border:1px solid #f1ca7c;border-radius:10px;box-shadow:0 8px 22px #0008;color:#fff0d3;font-size:.84rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;pointer-events:none;overflow-wrap:anywhere}
+@media(max-width:480px){.queue-card{padding-left:3.3rem!important}.drag-handle{left:.5rem;width:2.2rem;height:3.2rem}}

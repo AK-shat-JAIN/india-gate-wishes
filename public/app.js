@@ -157,29 +157,94 @@
     const p=document.createElement('p');p.textContent=row.message;el.append(p);
     const t=document.createElement('time');t.textContent=dateText(row.approved_at||row.created_at);el.append(t);
     if(admin){
-      const actions=document.createElement('div');actions.className='panel-actions';
-      const actionButton=(label,cls,disabled,task)=>{
-        const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.disabled=disabled;
-        b.addEventListener('click',async()=>{
-          if(adminBusy||adminActionBusy)return;
-          if(task.action==='delete'&&!window.confirm('Permanently delete this wish? It will be removed from the postcard, archive and admin list. This cannot be undone.'))return;
-          adminActionBusy=true;const buttons=Array.from(byId('admin-list').querySelectorAll('button'));const prior=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);
-          byId('admin-notice').textContent='Saving…';
-          try{await post('/api/admin',task,'PATCH');await loadAdmin(true);await refreshPublic();byId('admin-notice').textContent=task.action==='delete'?'Wish deleted.':task.action==='move'?'Display order saved.':'Wish updated.';}
-          catch(e){byId('admin-notice').textContent=e.message;buttons.forEach((x,i)=>x.disabled=prior[i]);}
-          finally{adminActionBusy=false;}
-        });actions.append(b);return b;
-      };
+      el.dataset.wishId=row.id;
       if(rank){
-        const up=actionButton('↑ Up','reorder-btn',rank===1,{action:'move',id:row.id,direction:'up'});up.setAttribute('aria-label','Move wish '+rank+' up');
-        const down=actionButton('↓ Down','reorder-btn',rank===approvedCount,{action:'move',id:row.id,direction:'down'});down.setAttribute('aria-label','Move wish '+rank+' down');
+        el.classList.add('queue-card');el.dataset.rank=rank;
+        const handle=document.createElement('button');handle.type='button';handle.className='drag-handle';handle.title='Drag to reorder';handle.setAttribute('aria-label','Reorder wish '+rank+'; drag or use arrow keys');handle.disabled=approvedCount<2;
+        handle.innerHTML='<svg viewBox="0 0 20 24" aria-hidden="true"><circle cx="6" cy="5" r="1.8"/><circle cx="14" cy="5" r="1.8"/><circle cx="6" cy="12" r="1.8"/><circle cx="14" cy="12" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="14" cy="19" r="1.8"/></svg>';
+        el.prepend(handle);attachQueueHandle(handle,el,row,rank,approvedCount);
       }
+      const actions=document.createElement('div');actions.className='panel-actions';
+      const actionButton=(label,cls,task)=>{
+        const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.addEventListener('click',()=>{
+          if(task.action==='delete'&&!window.confirm('Permanently delete this wish? It will be removed from the postcard, archive and admin list. This cannot be undone.'))return;
+          performAdminAction(task);
+        });actions.append(b);
+      };
       for(const [st,label] of [['approved','Approve'],['rejected','Reject']]){
-        if(row.status===st)continue;actionButton(label,st==='approved'?'approve-btn':'reject-btn',false,{action:'moderate',id:row.id,status:st});
+        if(row.status===st)continue;actionButton(label,st==='approved'?'approve-btn':'reject-btn',{action:'moderate',id:row.id,status:st});
       }
-      actionButton('Delete','delete-btn',false,{action:'delete',id:row.id,confirm:true});el.append(actions);
+      actionButton('Delete','delete-btn',{action:'delete',id:row.id,confirm:true});el.append(actions);
     }
     return el;
+  }
+  async function performAdminAction(task,focusId=null){
+    if(adminBusy||adminActionBusy)return;
+    adminActionBusy=true;const buttons=Array.from(byId('admin-list').querySelectorAll('button'));const prior=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);
+    const notice=byId('admin-notice');notice.textContent='Saving…';
+    const queueAction=task.action==='move'||task.action==='reorder';
+    const loaded=adminRows.length,scroll=adminPanel.scrollTop;
+    try{
+      await post('/api/admin',task,'PATCH');await loadAdmin(true);
+      // Keep the loaded queue and scroll position, even when dragged across pages.
+      while(queueAction&&adminRows.length<loaded&&!byId('admin-more').hidden){const n=adminRows.length;await loadAdmin(false);if(n===adminRows.length)break;}
+      if(queueAction)adminPanel.scrollTop=scroll;
+      await refreshPublic();notice.textContent=task.action==='delete'?'Wish deleted.':queueAction?'Display order saved.':'Wish updated.';
+    }catch(e){
+      if(queueAction)await loadAdmin(true);else buttons.forEach((x,i)=>x.disabled=prior[i]);
+      notice.textContent=e.message;
+    }finally{adminActionBusy=false;if(focusId)byId('admin-list').querySelector('[data-wish-id="'+focusId+'"] .drag-handle')?.focus({preventScroll:true});}
+  }
+  function attachQueueHandle(handle,card,row,rank,total){
+    let drag=null;
+    const clearTarget=()=>{if(drag?.target)drag.target.classList.remove('drop-before','drop-after');if(drag){drag.target=null;drag.placement=null;}};
+    function locate(x,y){
+      if(!drag?.active)return;
+      clearTarget();const list=byId('admin-list'),rect=list.getBoundingClientRect();
+      if(x<rect.left-30||x>rect.right+30||y<rect.top-30||y>rect.bottom+30)return;
+      const cards=[...list.querySelectorAll('.queue-card')].filter(c=>c!==card);
+      if(!cards.length)return;
+      let next=cards.find(c=>y<c.getBoundingClientRect().top+c.getBoundingClientRect().height/2);
+      drag.target=next||cards[cards.length-1];drag.placement=next?'before':'after';drag.target.classList.add('drop-'+drag.placement);
+    }
+    function autoScroll(){
+      if(!drag?.active)return;const r=adminPanel.getBoundingClientRect(),head=adminPanel.querySelector('.panel-header').getBoundingClientRect();
+      const min=Math.max(r.top,head.bottom)+38,max=r.bottom-52;let step=0;
+      if(drag.y<min)step=-Math.min(20,Math.ceil((min-drag.y)/4));else if(drag.y>max)step=Math.min(20,Math.ceil((drag.y-max)/4));
+      if(step){adminPanel.scrollTop+=step;locate(drag.x,drag.y);}
+      drag.frame=requestAnimationFrame(autoScroll);
+    }
+    handle.addEventListener('pointerdown',e=>{
+      if(adminBusy||adminActionBusy||handle.disabled||(e.pointerType==='mouse'&&e.button!==0))return;
+      drag={pointer:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,active:false};handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove',e=>{
+      if(!drag||drag.pointer!==e.pointerId)return;drag.x=e.clientX;drag.y=e.clientY;
+      if(!drag.active&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;
+      e.preventDefault();
+      if(!drag.active){
+        drag.active=true;card.classList.add('queue-dragging');adminPanel.classList.add('queue-active');
+        const ghost=document.createElement('div');ghost.className='queue-ghost';ghost.setAttribute('aria-hidden','true');ghost.textContent=row.message;adminPanel.append(ghost);drag.ghost=ghost;drag.frame=requestAnimationFrame(autoScroll);
+      }
+      drag.ghost.style.left=Math.min(e.clientX+18,Math.max(8,innerWidth-270))+'px';drag.ghost.style.top=Math.max(8,Math.min(e.clientY-20,innerHeight-90))+'px';
+      locate(e.clientX,e.clientY);
+    });
+    function finish(e,cancelled=false){
+      if(!drag||drag.pointer!==e.pointerId)return;
+      const {active,target,placement,ghost,frame}=drag;
+      clearTarget();drag=null;if(frame)cancelAnimationFrame(frame);ghost?.remove();card.classList.remove('queue-dragging');adminPanel.classList.remove('queue-active');
+      if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId);
+      if(!cancelled&&active&&target&&placement){
+        const same=placement==='before'?card.nextElementSibling===target:card.previousElementSibling===target;
+        if(!same)performAdminAction({action:'reorder',id:row.id,targetId:target.dataset.wishId,placement},row.id);
+      }
+    }
+    handle.addEventListener('pointerup',e=>finish(e));handle.addEventListener('pointercancel',e=>finish(e,true));handle.addEventListener('lostpointercapture',e=>finish(e,true));
+    handle.addEventListener('keydown',e=>{
+      const direction=e.key==='ArrowUp'?'up':e.key==='ArrowDown'?'down':null;if(!direction)return;e.preventDefault();
+      if((direction==='up'&&rank===1)||(direction==='down'&&rank===total))return;
+      performAdminAction({action:'move',id:row.id,direction},row.id);
+    });
   }
   async function loadWishes(reset=false){if(wishesBusy)return;wishesBusy=true;const list=byId('wishes-list'),notice=byId('wishes-notice'),more=byId('wishes-more');if(reset){wishesOffset=0;wishesSeen.clear();list.replaceChildren();}notice.textContent='Loading wishes…';more.disabled=true;
     try{const data=await jsonFetch(API+'?all=1&offset='+wishesOffset);for(const row of data.wishes||[]){if(wishesSeen.has(row.id))continue;wishesSeen.add(row.id);list.append(wishCard(row));}wishesOffset=data.nextOffset??wishesOffset;more.hidden=data.nextOffset==null;byId('wishes-count').textContent=data.total===1?'1 approved wish':data.total+' approved wishes';notice.textContent=wishesSeen.size?'':'No wishes have been approved yet. Be the first to share.';
@@ -216,7 +281,7 @@
     }catch(e){if(e.status===401){adminPanel.close();openLogin(false);}else{notice.textContent=e.message;more.hidden=false;}}finally{adminBusy=false;more.disabled=false;}
   }
   byId('admin-filters').addEventListener('click',e=>{const b=e.target.closest('[data-filter]');if(!b||adminBusy||adminActionBusy)return;adminFilter=b.dataset.filter;byId('order-hint').hidden=adminFilter!=='approved';byId('admin-list-title').textContent=adminFilter==='approved'?'Public display order':'All lantern messages';byId('admin-filters').querySelectorAll('.filter').forEach(x=>x.classList.toggle('active',x===b));loadAdmin(true);});
-  byId('admin-refresh').addEventListener('click',()=>loadAdmin(true));byId('admin-more').addEventListener('click',()=>loadAdmin(false));
+  byId('admin-refresh').addEventListener('click',()=>{if(!adminActionBusy)loadAdmin(true)});byId('admin-more').addEventListener('click',()=>{if(!adminActionBusy)loadAdmin(false)});
   byId('layout-reset').addEventListener('click',()=>{adminPositions.clear();adminTop.forEach((r,i)=>adminPositions.set(r.id,{x:slots[i].left,y:slots[i].top}));renderAdminBoard(adminTop);byId('layout-state').textContent='Unsaved changes';});
   byId('layout-save').addEventListener('click',async()=>{const b=byId('layout-save');b.disabled=true;const status=byId('layout-status');status.textContent='Saving…';try{const positions=adminTop.map(r=>({id:r.id,...adminPositions.get(r.id)}));await post('/api/admin',{action:'layout',positions},'PATCH');status.textContent='Layout saved for visitors.';byId('layout-state').textContent='Saved';await refreshPublic();}catch(e){status.textContent=e.message;if(e.status===409)await loadAdmin(true);}finally{b.disabled=!adminTop.length;}});
   if(setupToken)enterAdmin();

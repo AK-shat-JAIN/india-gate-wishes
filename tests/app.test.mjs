@@ -60,3 +60,23 @@ test('manual global ranking controls visible top five, new approvals lead, and d
  assert(!state.wishes.some(r=>r.id===victim));assert(!(await getTop()).includes(victim));assert.equal((await getTop()).length,5);
  assert.equal((await remove(victim,true)).status,404);
 });
+
+test('drag queue moves distant rows atomically and protects featured order',async()=>{
+ const {q,state}=createMemoryDb(sampleWishes()),admin=makeAdminHandler(q),guest=makeWishesHandler(q);
+ const created=await call(admin,request('POST',{action:'setup',username:'owner',password:'a long password',setupToken:'fixture-setup-token'}));const cookie=created.headers['Set-Cookie'].split(';')[0];
+ const approved=async()=>(await call(guest,request('GET',undefined,{all:'1'}))).body.wishes.map(r=>r.id);
+ const move=(id,targetId,placement,c=cookie)=>call(admin,request('PATCH',{action:'reorder',id,targetId,placement},{},c));
+ const pending=state.wishes.find(r=>r.status==='pending');await call(admin,request('PATCH',{action:'moderate',id:pending.id,status:'approved'},{},cookie));
+ const a=await approved();assert.equal(a.length,6);
+ assert.equal((await move(a[5],a[0],'before','')).status,401);
+ assert.equal((await move(a[0],a[0],'before')).status,400);
+ assert.equal((await move(a[0],a[1],'invalid')).status,400);
+ const unapproved=state.wishes.find(r=>r.status==='pending');assert.equal((await move(unapproved.id,a[0],'before')).status,409);
+ assert.equal((await move(a[5],a[0],'before')).status,200);
+ assert.deepEqual(await approved(),[a[5],...a.slice(0,5)]);
+ assert.deepEqual((await call(guest,request('GET',undefined))).body.approvedLanterns.map(r=>r.id),[a[5],...a.slice(0,4)]);
+ assert.equal((await move(a[5],a[3],'after')).status,200);
+ assert.deepEqual(await approved(),[...a.slice(0,4),a[5],a[4]]);
+ assert.equal((await move(a[4],a[1],'after')).status,200);
+ assert.deepEqual(await approved(),[a[0],a[1],a[4],a[2],a[3],a[5]]);
+});

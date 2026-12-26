@@ -69,6 +69,25 @@ export function makeAdminHandler(q=query){return async(req,res)=>{
     if(!moved.length)return error(res,409,'This wish cannot move further. Refresh the list.');
     return send(res,200,{success:true});
   }
+  if(body.action==='reorder'){
+    if(typeof body.id!=='string'||!UUID.test(body.id)||typeof body.targetId!=='string'||!UUID.test(body.targetId)||body.id===body.targetId||!['before','after'].includes(body.placement))return error(res,400,'Invalid queue position.');
+    // Remove source then insert beside the destination, preserving every other wish's relative order.
+    const sql=`WITH queue_ranks AS (
+      SELECT id,row_number() OVER (ORDER BY ${APPROVED_ORDER}) AS rank FROM wishes WHERE status='approved'
+    ), destination AS (
+      SELECT a.rank AS old_rank,b.rank+CASE WHEN $3='after' THEN 1 ELSE 0 END-CASE WHEN a.rank<b.rank THEN 1 ELSE 0 END AS new_rank
+      FROM queue_ranks a CROSS JOIN queue_ranks b WHERE a.id=$1 AND b.id=$2
+    )
+    UPDATE wishes w SET display_rank=CASE
+      WHEN r.rank=d.old_rank THEN d.new_rank
+      WHEN d.old_rank<d.new_rank AND r.rank>d.old_rank AND r.rank<=d.new_rank THEN r.rank-1
+      WHEN d.old_rank>d.new_rank AND r.rank>=d.new_rank AND r.rank<d.old_rank THEN r.rank+1
+      ELSE r.rank END
+    FROM queue_ranks r CROSS JOIN destination d WHERE w.id=r.id AND w.status='approved' RETURNING w.id`;
+    const rows=await q(sql,[body.id,body.targetId,body.placement]);
+    if(!rows.length)return error(res,409,'The queue changed. Refresh and try again.');
+    return send(res,200,{success:true});
+  }
   if(body.action==='delete'){
     if(typeof body.id!=='string'||!UUID.test(body.id)||body.confirm!==true)return error(res,400,'Confirm deletion of a specific wish.');
     const rows=await q('DELETE FROM wishes WHERE id=$1 RETURNING id',[body.id]);
